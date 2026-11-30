@@ -1,0 +1,9 @@
+name: garnet-audio-scene
+version: 0.1.0
+crystal: ">= 1.19.1"
+license: MIT
+dependencies:
+  garnet-audio:
+    path: ../audio
+  garnet-scene:
+    path: ../scene
