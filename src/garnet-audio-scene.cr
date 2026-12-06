@@ -47,22 +47,33 @@ module Garnet::Audio::Scene
   # truck << Garnet::Audio::Scene::SpatialEmitter.new(engine, range: 30.0, owned: true)
   # ```
   struct SpatialEmitter < Garnet::Component
-    getter range : Float64, gain : Float32
+    getter range : Float64, gain : Float32, occlusion : Float32, doppler : Float32
+    getter velocity : Position?
     # Reports whether removing the component stops its sound.
     getter? owned : Bool
     @target : Voice | Audio::Cue
 
-    def initialize(voice : Voice, *, range : Number = 18.0, gain : Number = 1_f32, owned : Bool = false)
+    def initialize(voice : Voice, *, range : Number = 18.0, gain : Number = 1_f32, owned : Bool = false,
+                   occlusion : Number = 0_f32, doppler : Number = 0_f32,
+                   velocity : Audio::PositionLike? = nil)
       @target = voice
       @range, @gain, @owned = range.to_f64, gain.to_f32, owned
+      @occlusion = occlusion.to_f32
+      @doppler = doppler.to_f32
+      @velocity = velocity.try { |vel| Position.from(vel) }
       check
     end
 
     # Places an `Audio::Output` cue (normally one started with
     # `Output#play_at`).
-    def initialize(cue : Audio::Cue, *, range : Number = 18.0, gain : Number = 1_f32, owned : Bool = false)
+    def initialize(cue : Audio::Cue, *, range : Number = 18.0, gain : Number = 1_f32, owned : Bool = false,
+                   occlusion : Number = 0_f32, doppler : Number = 0_f32,
+                   velocity : Audio::PositionLike? = nil)
       @target = cue
       @range, @gain, @owned = range.to_f64, gain.to_f32, owned
+      @occlusion = occlusion.to_f32
+      @doppler = doppler.to_f32
+      @velocity = velocity.try { |vel| Position.from(vel) }
       check
     end
 
@@ -84,6 +95,9 @@ module Garnet::Audio::Scene
     private def check : Nil
       unless @range.finite? && @range > 0 && (0_f32..1_f32).includes?(@gain)
         raise ArgumentError.new("Spatial emitter requires a finite positive range and unit gain")
+      end
+      unless (0_f32..1_f32).includes?(@occlusion) && @doppler.finite? && @doppler >= 0_f32
+        raise ArgumentError.new("Spatial emitter requires unit occlusion and nonnegative doppler")
       end
     end
   end
@@ -117,8 +131,15 @@ module Garnet::Audio::Scene
     world.query(SpatialEmitter) do |entity, emitter|
       voice = emitter.voice? || next
       next unless mixer.active?(voice)
-      mixer.place(voice, position: position(scene, entity, three_dimensional),
-        range: emitter.range, gain: emitter.gain)
+      mixer.place(
+        voice,
+        position: position(scene, entity, three_dimensional),
+        range: emitter.range,
+        gain: emitter.gain,
+        velocity: emitter.velocity,
+        doppler: emitter.doppler,
+        occlusion: emitter.occlusion
+      )
     end
   end
 

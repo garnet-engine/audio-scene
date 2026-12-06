@@ -149,3 +149,63 @@ it "preserves loop position across updates and restarts a reattached source at f
   output.to_a.should eq([1_f32, 1_f32])
   owner.close
 end
+
+it "forwards SpatialEmitter occlusion, Doppler velocity, and LoopSource occlusion to the mixer" do
+  mixer = Garnet::Audio::Mixer.new
+  spatial = Garnet::Audio::SpatialMixer.new(mixer)
+  world = Garnet::World.new
+  listener = world.create
+  source = world.create
+  source << AudioSceneComponents::Transform.new(x: 4_f32)
+
+  # Alternating high-frequency signal (+1/-1) is attenuated by occlusion LPF.
+  high_freq = Slice(Float32).new(64) { |i| (i // 2).even? ? 1_f32 : -1_f32 }
+  sound = Garnet::Audio::Sound.new(high_freq)
+
+  unoccluded = mixer.play(sound, loop_frames: {0, 32})
+  occluded = mixer.play(sound, loop_frames: {0, 32})
+  source << AS::SpatialEmitter.new(
+    occluded,
+    range: 20.0,
+    occlusion: 0.9_f32,
+    doppler: 1.0_f32,
+    velocity: Garnet::Audio::Position.new(-50.0, 0.0, 0.0)
+  )
+  AS.sync(world, spatial, [listener])
+
+  # Unoccluded baseline voice on a separate mixer for comparison.
+  baseline_mixer = Garnet::Audio::Mixer.new
+  baseline_spatial = Garnet::Audio::SpatialMixer.new(baseline_mixer)
+  baseline_spatial.listeners = [Garnet::Audio::Listener.new(
+    Garnet::Audio::Position.new(0.0, 0.0, 0.0),
+    Garnet::Audio::Position.new(1.0, 0.0, 0.0)
+  )]
+  baseline_voice = baseline_mixer.play(sound, loop_frames: {0, 32})
+  baseline_spatial.place(baseline_voice, position: Garnet::Audio::Position.new(4.0, 0.0, 0.0), range: 20.0)
+
+  mixer.stop(unoccluded)
+  buf_occ = Slice(Float32).new(64)
+  buf_base = Slice(Float32).new(64)
+  mixer.render(buf_occ)
+  baseline_mixer.render(buf_base)
+
+  energy_occ = buf_occ.sum(&.abs.to_f64)
+  energy_base = buf_base.sum(&.abs.to_f64)
+  energy_occ.should be < energy_base * 0.5
+
+  # LoopSource occlusion lowers high-frequency energy compared to unoccluded loop.
+  loop_mixer = Garnet::Audio::Mixer.new
+  loop_owner = AS::Playback.new(world, Garnet::Audio::SpatialMixer.new(loop_mixer), [listener])
+  loop_entity = world.create
+  loop_entity << AS::LoopSource.new(sound, range: 20.0, occlusion: 0.9_f32)
+  loop_owner.update
+  loop_buf = Slice(Float32).new(64)
+  loop_mixer.render(loop_buf)
+  loop_energy = loop_buf.sum(&.abs.to_f64)
+  loop_energy.should be < 32.0
+  loop_owner.close
+
+  expect_raises(ArgumentError) { AS::SpatialEmitter.new(occluded, occlusion: 1.5_f32) }
+  expect_raises(ArgumentError) { AS::SpatialEmitter.new(occluded, doppler: -0.5_f32) }
+  expect_raises(ArgumentError) { AS::LoopSource.new(sound, occlusion: -0.1_f32) }
+end

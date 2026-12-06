@@ -240,8 +240,7 @@ module Garnet::Audio::Scene
         @loops.reject! { |_, looping| looping.cue == done.cue }
       end
       world.query(SpatialEmitter) do |entity, emitter|
-        cue = emitter.cue || next
-        output.place(cue, Scene.position(@scene, entity, @three_dimensional), range: emitter.range, gain: emitter.gain)
+        place_output_emitter(output, entity, emitter)
       end
       world.query(LoopSource) do |entity, source|
         position = Scene.position(@scene, entity, @three_dimensional)
@@ -256,8 +255,10 @@ module Garnet::Audio::Scene
         if level > 0
           if looping
             output.place(looping.cue, position, range: source.range, gain: source.gain)
+            output.occlusion(looping.cue, source.occlusion)
           else
             cue = output.play_at(source.sound, position, Channel::Ambience, range: source.range, gain: source.gain, loop: true)
+            output.occlusion(cue, source.occlusion) if source.occlusion > 0_f32
             @loops[entity.handle] = Looping.new(revision, cue)
           end
         elsif looping
@@ -266,6 +267,17 @@ module Garnet::Audio::Scene
         end
       end
       world.events(Cue) { |cue| play(world, output, cue) }
+    end
+
+    private def place_output_emitter(output : Output, entity : Garnet::Entity, emitter : SpatialEmitter) : Nil
+      cue = emitter.cue || return
+      pos = Scene.position(@scene, entity, @three_dimensional)
+      output.place(cue, pos, range: emitter.range, gain: emitter.gain)
+      output.occlusion(cue, emitter.occlusion)
+      if emitter.doppler > 0_f32 && (vel = emitter.velocity) && (listener = @placed.first?)
+        shift = Audio.doppler_pitch(listener.position, Position.new(0, 0, 0), pos, vel, factor: emitter.doppler.to_f64)
+        output.pitch(cue, shift)
+      end
     end
 
     private def release(handle : Garnet::EntityHandle) : Nil
