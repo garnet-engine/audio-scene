@@ -1,11 +1,12 @@
 module Garnet::Audio::Scene
   # Loops the complete clip while audible to a listener of the scene playback.
   struct LoopSource < Garnet::Component
-    getter sound : Sound, range : Float64, gain : Float32
+    getter sound : Sound, range : Float64, gain : Float32, occlusion : Float32
 
-    def initialize(@sound, *, @range = 18.0, @gain = 1_f32)
-      unless @range.finite? && @range > 0 && (0_f32..1_f32).includes?(@gain)
-        raise ArgumentError.new("Loop source requires a finite positive range and unit gain")
+    def initialize(@sound, *, @range = 18.0, @gain = 1_f32, occlusion : Number = 0_f32)
+      @occlusion = occlusion.to_f32
+      unless @range.finite? && @range > 0 && (0_f32..1_f32).includes?(@gain) && (0_f32..1_f32).includes?(@occlusion)
+        raise ArgumentError.new("Loop source requires a finite positive range, unit gain, and unit occlusion")
       end
     end
   end
@@ -20,7 +21,7 @@ module Garnet::Audio::Scene
   # entity) stops its loop at once, and removing an owned `SpatialEmitter`
   # stops its voice. `#close` removes the observers.
   class Playback
-    private record Target, revision : UInt64, sound : Sound, gain : Float32, pan : Float32
+    private record Target, revision : UInt64, sound : Sound, gain : Float32, pan : Float32, occlusion : Float32
     private record Playing, revision : UInt64, voice : Voice
 
     @playing = {} of Garnet::EntityHandle => Playing
@@ -59,7 +60,7 @@ module Garnet::Audio::Scene
         gain = level * source.gain
         if gain > 0
           revision = @world.revision?(entity, LoopSource).not_nil!
-          @targets[entity.handle] = Target.new(revision, source.sound, gain, pan)
+          @targets[entity.handle] = Target.new(revision, source.sound, gain, pan, source.occlusion)
         end
       end
 
@@ -75,8 +76,10 @@ module Garnet::Audio::Scene
         if playing = @playing[handle]?
           mixer.gain(playing.voice, target.gain)
           mixer.pan(playing.voice, target.pan)
+          mixer.occlusion(playing.voice, target.occlusion)
         elsif mixer.voice_available?
           voice = mixer.play(target.sound, gain: target.gain, pan: target.pan, loop_frames: {0, target.sound.frames})
+          mixer.occlusion(voice, target.occlusion) if target.occlusion > 0_f32
           @playing[handle] = Playing.new(target.revision, voice)
         end
       end
