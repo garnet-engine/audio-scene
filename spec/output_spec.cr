@@ -187,3 +187,54 @@ describe "Scene distance profiles" do
     mixer.try(&.close)
   end
 end
+
+{% if flag?(:garnet_profile) %}
+  describe "Scene audio in player profiles" do
+    it "tracks named emitters and retains the correct identities through culling and slot reuse" do
+      world, headless, _ = output_world
+      recorder = Garnet::Profile::Recorder.new(window: 4)
+      recorder.attach(world)
+      listener = world.spawn(AS::Listener.new, Transform.new)
+      source = world.spawn(Garnet::Name.new("Waterfall"), AS::LoopSource.new(tone(100), range: 6.0), Transform.new(x: 2_f32))
+      bell = world.spawn(Garnet::Name.new("Bell"), Transform.new(x: 1_f32))
+      old_handle = bell.handle
+      world.emit(AS::Cue.new(tone(300), at: bell))
+      world.emit(AS::Cue.new(tone, at: source, voice_limit: 1))
+      output = world.resource(A::Output)
+      motor = output.play_at(tone, A::Position.new(0, 0, 0), loop: true)
+      vehicle = world.spawn(Garnet::Name.new("Boat"), AS::SpatialEmitter.new(motor), Transform.new)
+      start = Time.instant
+      world.frame(0.002_f32)
+      recorder.end_frame(world, start)
+      world.destroy(bell)
+      world.spawn(Garnet::Name.new("Replacement"), Transform.new)
+      vehicle << Transform.new(x: 52_f32)
+      listener << Transform.new(x: 50_f32)
+      start = Time.instant
+      world.frame(0.01_f32)
+      recorder.end_frame(world, start)
+      io = IO::Memory.new
+      recorder.session.write(io)
+      io.rewind
+      session = Garnet::Profile::Session.read(io)
+      rows = session.audio_voices
+      boat = rows.find! { |row| row.cue == motor.id && row.state.playing? }
+      boat.entity.should eq(vehicle.handle)
+      moved = rows.find! { |row| row.cue == motor.id && row.frame == 1 }
+      moved.voice.should eq(boat.voice)
+      moved.entity.should eq(vehicle.handle)
+      (moved.pan || raise "missing pan").should be > 0
+      boat.voice.should eq(headless.engine.voice(motor).try(&.serial))
+      waterfall = rows.select { |row| row.entity == source.handle }
+      waterfall.any? { |row| row.state.skipped? && row.voice.nil? }.should be_true
+      playing = waterfall.find!(&.state.playing?)
+      waterfall.find!(&.state.culled?).cue.should eq(playing.cue)
+      waterfall.find!(&.state.stopped?).voice.should eq(playing.voice)
+      strike = rows.select { |row| row.entity == old_handle }
+      strike.map(&.state.to_s).should eq(["Queued", "Playing", "Finished"])
+      strike.map { |row| session.name(row.name || raise "no label") }.uniq.should eq(["Bell"])
+    ensure
+      world.try &.close
+    end
+  end
+{% end %}
