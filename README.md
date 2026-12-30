@@ -47,6 +47,19 @@ world.schedule.add(:audio, order: 10, name: "audio.pump") do
 end
 ```
 
+## Trace scene emitters
+
+With `Audio::Output` and a profiling build, a player recording associates
+each entity-based one-shot and ambience loop with the entity that issued it.
+A `SpatialEmitter` supplies the current owner of its cue each frame. Give
+emitters a `Garnet::Name` to see a readable label in exported Audio voices
+traces. The stored world, slot and generation distinguish reused entities.
+
+A queued request may finish as skipped without acquiring a voice. A loop
+leaving all listeners' ranges records a cull request and stops. Re-entering
+range starts a new cue. The trace follows the game frame where each change
+was observed. Custom World-thread mixer pumps manage their own profiling.
+
 ## Distance profiles
 
 Load a shared distance profile once, then pass it to a `LoopSource`,

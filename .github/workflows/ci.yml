@@ -39,6 +39,9 @@ jobs:
       - name: Run specs
         run: CRYSTAL_PATH="src:$(crystal env CRYSTAL_PATH)" crystal spec -Dpreview_mt -Dexecution_context
 
+      - name: Check recorded emitter attribution
+        run: CRYSTAL_PATH="src:$(crystal env CRYSTAL_PATH)" crystal spec -Dpreview_mt -Dexecution_context -Dgarnet_profile spec/output_spec.cr
+
   windows:
     runs-on: windows-latest
     timeout-minutes: 45

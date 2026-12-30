@@ -196,8 +196,12 @@ module Garnet::Audio::Scene
     def play(world : Garnet::World, output : Output, cue : Cue) : Audio::Cue?
       channel = cue.channel || Channel::Effects
       if position = position_of(world, cue)
-        output.play_at(cue.sound, position, channel, range: cue.range, falloff: cue.falloff, gain: cue.gain, pitch: cue.pitch,
+        playing = output.play_at(cue.sound, position, channel, range: cue.range, falloff: cue.falloff, gain: cue.gain, pitch: cue.pitch,
           delay: cue.delay, voice_limit: cue.voice_limit)
+        {% if flag?(:garnet_profile) %}
+          cue.entity.try { |entity| trace_request(world, output, playing, entity) }
+        {% end %}
+        playing
       elsif cue.entity.nil?
         output.play(cue.sound, channel, gain: cue.gain, pitch: cue.pitch, delay: cue.delay)
       end
@@ -260,9 +264,15 @@ module Garnet::Audio::Scene
           else
             cue = output.play_at(source.sound, position, Channel::Ambience, range: source.range, falloff: source.falloff, gain: source.gain, loop: true)
             output.occlusion(cue, source.occlusion) if source.occlusion > 0_f32
+            {% if flag?(:garnet_profile) %}
+              trace_request(world, output, cue, entity)
+            {% end %}
             @loops[entity.handle] = Looping.new(revision, cue)
           end
         elsif looping
+          {% if flag?(:garnet_profile) %}
+            world.resource?(Profile::Recorder).try &.audio_voice(:culled, cue: looping.cue.id, entity: entity.handle, name: entity.name?)
+          {% end %}
           output.stop(looping.cue)
           @loops.delete(entity.handle)
         end
@@ -270,8 +280,18 @@ module Garnet::Audio::Scene
       world.events(Cue) { |cue| play(world, output, cue) }
     end
 
+    {% if flag?(:garnet_profile) %}
+      private def trace_request(world, output, cue, entity) : Nil
+        output.profile_emitter(cue, entity)
+        world.resource?(Profile::Recorder).try &.audio_voice(:queued, cue: cue.id, entity: entity.handle, name: entity.name?)
+      end
+    {% end %}
+
     private def place_output_emitter(output : Output, entity : Garnet::Entity, emitter : SpatialEmitter) : Nil
       cue = emitter.cue || return
+      {% if flag?(:garnet_profile) %}
+        output.profile_emitter(cue, entity, transient: true)
+      {% end %}
       pos = Scene.position(@scene, entity, @three_dimensional)
       output.place(cue, pos, range: emitter.range, falloff: emitter.falloff, gain: emitter.gain)
       output.occlusion(cue, emitter.occlusion)
