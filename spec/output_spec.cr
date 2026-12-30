@@ -144,3 +144,46 @@ describe "Audio::Scene::Plugin with Audio::Output" do
     world.close
   end
 end
+
+describe "Scene distance profiles" do
+  it "uses the same profile for events, loops and attached cues as the listener moves" do
+    world, headless, _ = output_world
+    listener = world.spawn(AS::Listener.new, Transform.new)
+    profile = A::Falloff.new(0.5)
+    point = A::Position.new(6, 0, 0)
+    output = world.resource(A::Output)
+    hum = output.play_at(tone, point, range: 8, loop: true)
+    world.spawn(AS::SpatialEmitter.new(hum, range: 8, falloff: profile), Transform.new(x: 6_f32))
+    world.spawn(AS::LoopSource.new(tone, range: 8.0, falloff: profile), Transform.new(x: 6_f32))
+    world.emit(AS::Cue.new(tone, at: point, range: 8, falloff: profile))
+    world.frame(0.002_f32)
+    headless.last[1].should be_close(0.375, 0.0001)
+    listener << Transform.new(x: -2_f32)
+    world.frame(0.002_f32)
+    energy(headless.last).sum.should eq(0)
+    listener << Transform.new
+    world.frame(0.002_f32)
+    headless.last[1].should be_close(0.375, 0.0001)
+  ensure
+    world.try(&.close)
+  end
+
+  it "uses the same profile for world-thread emitters, loops and events" do
+    mixer = A::Mixer.new
+    world = Garnet::World.new
+    world.add_plugin(AS::Plugin.new(mixer))
+    world.spawn(AS::Listener.new)
+    profile = A::Falloff.new(0.5)
+    voice = mixer.play(tone)
+    world.spawn(AS::SpatialEmitter.new(voice, range: 8, falloff: profile), Transform.new(x: 6_f32))
+    world.spawn(AS::LoopSource.new(tone, range: 8.0, falloff: profile), Transform.new(x: 6_f32))
+    world.emit(AS::Cue.new(tone, at: A::Position.new(6, 0, 0), range: 8, falloff: profile))
+    world.frame(0_f32)
+    samples = Slice(Float32).new(2)
+    mixer.render(samples)
+    samples[1].should be_close(0.375, 0.0001)
+  ensure
+    world.try(&.close)
+    mixer.try(&.close)
+  end
+end

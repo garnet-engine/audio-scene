@@ -1,9 +1,10 @@
 module Garnet::Audio::Scene
   # Loops the complete clip while audible to a listener of the scene playback.
   struct LoopSource < Garnet::Component
+    getter falloff : Falloff
     getter sound : Sound, range : Float64, gain : Float32, occlusion : Float32
 
-    def initialize(@sound, *, @range = 18.0, @gain = 1_f32, occlusion : Number = 0_f32)
+    def initialize(@sound, *, @range = 18.0, @gain = 1_f32, occlusion : Number = 0_f32, @falloff = Falloff.new)
       @occlusion = occlusion.to_f32
       unless @range.finite? && @range > 0 && (0_f32..1_f32).includes?(@gain) && (0_f32..1_f32).includes?(@occlusion)
         raise ArgumentError.new("Loop source requires a finite positive range, unit gain, and unit occlusion")
@@ -56,7 +57,7 @@ module Garnet::Audio::Scene
       @world.query(LoopSource) do |entity, source|
         next if entity.dead?
         position = Scene.position(@scene, entity, @three_dimensional)
-        level, pan = @spatial.mix_at(position, source.range)
+        level, pan = @spatial.mix_at(position, source.range, source.falloff)
         gain = level * source.gain
         if gain > 0
           revision = @world.revision?(entity, LoopSource).not_nil!

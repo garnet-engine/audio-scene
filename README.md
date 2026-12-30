@@ -47,6 +47,22 @@ world.schedule.add(:audio, order: 10, name: "audio.pump") do
 end
 ```
 
+## Distance profiles
+
+Load a shared distance profile once, then pass it to a `LoopSource`,
+`SpatialEmitter` or placed `Cue`. The component controls the curve on
+each placement. Omit the profile for the original squared falloff.
+
+```crystal
+profile = Garnet::Audio::Falloff.from_json(File.read("assets/audio/room.falloff.json"))
+speaker << Garnet::Audio::Scene::LoopSource.new(hum, range: 24.0, falloff: profile)
+world.emit(Garnet::Audio::Scene::Cue.new(thud, at: crate, range: 8, falloff: profile))
+```
+
+The inner radius is a fraction of the range. With an inner fraction of
+0.25 the hum stays at full gain for six units and the thud for two.
+Both the World mixer and `Output` use the same curve for each listener.
+
 ## Plugin
 
 The `"audio.spatial"` system runs in the `Audio` phase, after simulation and
@@ -56,14 +72,14 @@ before render preparation. Each frame it:
    `three_dimensional:`). A listener faces its local forward axis and hears
    its local positive X axis on the right. Several listeners mix by the
    loudest level;
-2. places every `SpatialEmitter` voice (squared falloff over `range` scene
+2. places every `SpatialEmitter` voice (selected falloff over `range` scene
    units). The game owns those voices and decides when they stop;
 3. reconciles `LoopSource` loops: audible sources loop whole clips, keeping
    their position as listeners move; inaudible, removed or replaced sources
    stop; newly audible sources start at frame zero; full voice capacity is
    retried next frame;
 4. plays this frame's `Cue` events. `Cue.new(sound, at: entity_or_position,
-   gain:, pitch:, range:, delay:, voice_limit:, bus:, channel:)` places the
+   gain:, pitch:, range:, falloff:, delay:, voice_limit:, bus:, channel:)` places the
    sound at an entity's current world position or an explicit
    `Audio::Position`; without `at:` it plays centered. `delay:` starts it
    later on the mixer clock; `voice_limit:` skips it while that many voices
