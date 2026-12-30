@@ -19,7 +19,7 @@ module Garnet::Audio::Scene
   #
   # With *at* an entity, the sound is placed at that entity's world position
   # when the cue is handled; with a `Position` or `Math::Vec3`, at that
-  # point. Placed cues use the spatial mixer's squared falloff over *range*
+  # point. Placed cues use the selected falloff (squared by default) over *range*
   # scene units and are skipped when inaudible or when no voice is free.
   # Unplaced cues play centered at *gain*.
   #
@@ -40,6 +40,7 @@ module Garnet::Audio::Scene
     getter gain : Float32
     getter pitch : Float32
     getter range : Float64
+    getter falloff : Falloff
     # Seconds to wait before the sound starts.
     getter delay : Float64
     # Voices playing at or above which the cue is skipped, if any.
@@ -51,7 +52,7 @@ module Garnet::Audio::Scene
 
     def initialize(@sound : Sound, *, at : Garnet::Entity | Position | Garnet::Math::Vec3 | Nil = nil, gain : Number = 1_f32,
                    pitch : Number = 1_f32, range : Number = 18.0, delay : Time::Span | Number = 0,
-                   @voice_limit : Int32? = nil, @bus : Bus? = nil, @channel : Channel? = nil)
+                   @voice_limit : Int32? = nil, @bus : Bus? = nil, @channel : Channel? = nil, @falloff = Falloff.new)
       @gain, @pitch, @range = gain.to_f32, pitch.to_f32, range.to_f64
       @delay = delay.is_a?(Time::Span) ? delay.total_seconds : delay.to_f64
       case at
@@ -181,7 +182,7 @@ module Garnet::Audio::Scene
       return if (limit = cue.voice_limit) && mixer.voice_count >= limit
       at = mixer.sample_clock + (cue.delay * mixer.sample_rate).round.to_u64
       if position
-        level, pan = spatial.mix_at(position, cue.range)
+        level, pan = spatial.mix_at(position, cue.range, cue.falloff)
         return if level.zero?
         mixer.play(cue.sound, bus: bus, gain: cue.gain * level, pitch: cue.pitch, pan: pan, at: at)
       else
@@ -195,7 +196,7 @@ module Garnet::Audio::Scene
     def play(world : Garnet::World, output : Output, cue : Cue) : Audio::Cue?
       channel = cue.channel || Channel::Effects
       if position = position_of(world, cue)
-        output.play_at(cue.sound, position, channel, range: cue.range, gain: cue.gain, pitch: cue.pitch,
+        output.play_at(cue.sound, position, channel, range: cue.range, falloff: cue.falloff, gain: cue.gain, pitch: cue.pitch,
           delay: cue.delay, voice_limit: cue.voice_limit)
       elsif cue.entity.nil?
         output.play(cue.sound, channel, gain: cue.gain, pitch: cue.pitch, delay: cue.delay)
@@ -251,13 +252,13 @@ module Garnet::Audio::Scene
           @loops.delete(entity.handle)
           looping = nil
         end
-        level, _ = Audio.mix_at(@placed, position, source.range)
+        level, _ = Audio.mix_at(@placed, position, source.range, source.falloff)
         if level > 0
           if looping
-            output.place(looping.cue, position, range: source.range, gain: source.gain)
+            output.place(looping.cue, position, range: source.range, falloff: source.falloff, gain: source.gain)
             output.occlusion(looping.cue, source.occlusion)
           else
-            cue = output.play_at(source.sound, position, Channel::Ambience, range: source.range, gain: source.gain, loop: true)
+            cue = output.play_at(source.sound, position, Channel::Ambience, range: source.range, falloff: source.falloff, gain: source.gain, loop: true)
             output.occlusion(cue, source.occlusion) if source.occlusion > 0_f32
             @loops[entity.handle] = Looping.new(revision, cue)
           end
@@ -272,7 +273,7 @@ module Garnet::Audio::Scene
     private def place_output_emitter(output : Output, entity : Garnet::Entity, emitter : SpatialEmitter) : Nil
       cue = emitter.cue || return
       pos = Scene.position(@scene, entity, @three_dimensional)
-      output.place(cue, pos, range: emitter.range, gain: emitter.gain)
+      output.place(cue, pos, range: emitter.range, falloff: emitter.falloff, gain: emitter.gain)
       output.occlusion(cue, emitter.occlusion)
       if emitter.doppler > 0_f32 && (vel = emitter.velocity) && (listener = @placed.first?)
         shift = Audio.doppler_pitch(listener.position, Position.new(0, 0, 0), pos, vel, factor: emitter.doppler.to_f64)

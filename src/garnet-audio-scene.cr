@@ -25,7 +25,7 @@ module Garnet::Audio::Scene
   #
   # This is the spatial emitter API: `Plugin` (or `Scene.bind`/`Scene.sync`)
   # places the sound relative to every `Listener` each frame using the
-  # spatial mixer's squared falloff over *range* scene units.
+  # selected falloff (squared by default) over *range* scene units.
   #
   # The sound is either a mixer `Voice` (with a world-thread `Mixer`) or an
   # `Audio::Cue` started through `Audio::Output` (with `Audio::Plugin`; the
@@ -48,6 +48,7 @@ module Garnet::Audio::Scene
   # ```
   struct SpatialEmitter < Garnet::Component
     getter range : Float64, gain : Float32, occlusion : Float32, doppler : Float32
+    getter falloff : Falloff
     getter velocity : Position?
     # Reports whether removing the component stops its sound.
     getter? owned : Bool
@@ -55,7 +56,7 @@ module Garnet::Audio::Scene
 
     def initialize(voice : Voice, *, range : Number = 18.0, gain : Number = 1_f32, owned : Bool = false,
                    occlusion : Number = 0_f32, doppler : Number = 0_f32,
-                   velocity : Audio::PositionLike? = nil)
+                   velocity : Audio::PositionLike? = nil, @falloff = Falloff.new)
       @target = voice
       @range, @gain, @owned = range.to_f64, gain.to_f32, owned
       @occlusion = occlusion.to_f32
@@ -68,7 +69,7 @@ module Garnet::Audio::Scene
     # `Output#play_at`).
     def initialize(cue : Audio::Cue, *, range : Number = 18.0, gain : Number = 1_f32, owned : Bool = false,
                    occlusion : Number = 0_f32, doppler : Number = 0_f32,
-                   velocity : Audio::PositionLike? = nil)
+                   velocity : Audio::PositionLike? = nil, @falloff = Falloff.new)
       @target = cue
       @range, @gain, @owned = range.to_f64, gain.to_f32, owned
       @occlusion = occlusion.to_f32
@@ -135,6 +136,7 @@ module Garnet::Audio::Scene
         voice,
         position: position(scene, entity, three_dimensional),
         range: emitter.range,
+        falloff: emitter.falloff,
         gain: emitter.gain,
         velocity: emitter.velocity,
         doppler: emitter.doppler,
